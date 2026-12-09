@@ -17,6 +17,8 @@ The tests ensure that the server's public API returns expected strings and handl
 """
 
 import asyncio
+import base64
+import json
 import os
 import pathlib
 import sys
@@ -28,6 +30,7 @@ os.environ.setdefault("ATHLETE_ID", "i1")
 from intervals_mcp_server.server import (  # pylint: disable=wrong-import-position
     add_activity_message,
     delete_activity,
+    download_activity_fit,
     get_activities,
     get_activity_details,
     get_activity_intervals,
@@ -44,6 +47,7 @@ from intervals_mcp_server.server import (  # pylint: disable=wrong-import-positi
     create_custom_item,
     update_custom_item,
     delete_custom_item,
+    upload_activity_fit,
 )
 from intervals_mcp_server.tools import gear as gear_module  # pylint: disable=wrong-import-position
 from tests.sample_data import INTERVALS_DATA, POWER_CURVES_DATA  # pylint: disable=wrong-import-position
@@ -52,6 +56,10 @@ from tests.sample_data import INTERVALS_DATA, POWER_CURVES_DATA  # pylint: disab
 def _reset_gear_cache():
     """Helper to clear the module-level gear cache between tests."""
     gear_module._GEAR_RAW_CACHE.clear()  # pylint: disable=protected-access
+
+
+def _sample_fit_bytes():
+    return b"\x0e\x10" + bytes(6) + b".FIT" + bytes(16)
 
 
 def test_get_activities(monkeypatch):
@@ -325,6 +333,117 @@ def test_get_activity_streams(monkeypatch):
     assert "watts" in result
     assert "heartrate" in result
     assert "Data Points: 11" in result
+
+
+def test_download_activity_fit_returns_base64_json(monkeypatch):
+    fit_content = _sample_fit_bytes()
+
+    async def fake_download(activity_id, api_key=None):
+        assert activity_id == "a123"
+        assert api_key is None
+        return fit_content
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.download_activity_fit_file", fake_download
+    )
+    result = json.loads(asyncio.run(download_activity_fit("a123")))
+
+    assert result["success"] is True
+    assert result["operation"] == "download_fit_file"
+    assert base64.b64decode(result["data_base64"]) == fit_content
+
+
+def test_download_activity_fit_saves_output_and_handles_api_error(monkeypatch, tmp_path):
+    fit_content = _sample_fit_bytes()
+
+    async def fake_download(_activity_id, **_kwargs):
+        return fit_content
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.download_activity_fit_file", fake_download
+    )
+    output_path = tmp_path / "activity.fit"
+    result = json.loads(
+        asyncio.run(download_activity_fit("a123", output_path=str(output_path)))
+    )
+
+    assert result["success"] is True
+    assert result["output_path"] == str(output_path)
+    assert "data_base64" not in result
+    assert output_path.read_bytes() == fit_content
+
+    async def fake_error(_activity_id, **_kwargs):
+        return {"error": True, "status_code": 404, "message": "Activity not found"}
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.download_activity_fit_file", fake_error
+    )
+    error = json.loads(asyncio.run(download_activity_fit("missing")))
+    assert error["success"] is False
+    assert error["status_code"] == 404
+
+
+def test_upload_activity_fit_from_path_passes_multipart_inputs(monkeypatch, tmp_path):
+    fit_content = _sample_fit_bytes()
+    input_path = tmp_path / "ride.fit"
+    input_path.write_bytes(fit_content)
+    captured = {}
+
+    async def fake_upload(**kwargs):
+        captured.update(kwargs)
+        return {"id": "activity-1"}
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.upload_activity_fit_file", fake_upload
+    )
+    result = json.loads(
+        asyncio.run(
+            upload_activity_fit(
+                file_path=str(input_path),
+                athlete_id="i1",
+                query_params={"name": "Morning ride", "external_id": "watch-1"},
+            )
+        )
+    )
+
+    assert result["success"] is True
+    assert captured["athlete_id"] == "i1"
+    assert captured["filename"] == "ride.fit"
+    assert captured["file_content"] == fit_content
+    assert captured["params"] == {"name": "Morning ride", "external_id": "watch-1"}
+
+
+def test_upload_activity_fit_validates_base64_and_reports_api_errors(monkeypatch):
+    async def unexpected_upload(**_kwargs):
+        raise AssertionError("Invalid input must not be uploaded")
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.upload_activity_fit_file", unexpected_upload
+    )
+    invalid = json.loads(
+        asyncio.run(upload_activity_fit(file_base64="not-base64", filename="ride.fit"))
+    )
+    assert invalid["success"] is False
+    assert "valid base64" in invalid["error"]
+
+    fit_content = _sample_fit_bytes()
+
+    async def fake_error(**_kwargs):
+        return {"error": True, "status_code": 422, "message": "Invalid activity file"}
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.upload_activity_fit_file", fake_error
+    )
+    error = json.loads(
+        asyncio.run(
+            upload_activity_fit(
+                file_base64=base64.b64encode(fit_content).decode("ascii"),
+                filename="ride.fit",
+            )
+        )
+    )
+    assert error["success"] is False
+    assert error["status_code"] == 422
 
 
 def test_add_or_update_event(monkeypatch):

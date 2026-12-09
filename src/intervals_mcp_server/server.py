@@ -28,6 +28,8 @@ Usage:
         - get_activity_streams
         - get_activity_messages
         - add_activity_message
+        - download_activity_fit
+        - upload_activity_fit
         - get_events
         - get_event_by_id
         - add_or_update_event
@@ -74,11 +76,13 @@ config = get_config()
 from intervals_mcp_server.tools.activities import (  # pylint: disable=wrong-import-position  # noqa: E402
     add_activity_message,
     delete_activity,
+    download_activity_fit,
     get_activities,
     get_activity_details,
     get_activity_intervals,
     get_activity_messages,
     get_activity_streams,
+    upload_activity_fit,
 )
 from intervals_mcp_server.tools.events import (  # pylint: disable=wrong-import-position  # noqa: E402
     add_or_update_event,
@@ -105,11 +109,13 @@ __all__ = [
     "httpx_client",  # Re-exported for test compatibility
     "add_activity_message",
     "delete_activity",
+    "download_activity_fit",
     "get_activities",
     "get_activity_details",
     "get_activity_intervals",
     "get_activity_messages",
     "get_activity_streams",
+    "upload_activity_fit",
     "get_events",
     "get_event_by_id",
     "delete_event",

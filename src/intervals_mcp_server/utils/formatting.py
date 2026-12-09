@@ -143,6 +143,58 @@ ID: {gear_id}
 """
 
 
+def format_fit_download_result(
+    activity_id: str,
+    filename: str,
+    size_bytes: int,
+    data_base64: str | None = None,
+    output_path: str | None = None,
+) -> str:
+    """Format FIT download metadata and optional base64 file content as JSON."""
+    result: dict[str, Any] = {
+        "success": True,
+        "operation": "download_fit_file",
+        "activity_id": activity_id,
+        "filename": filename,
+        "size_bytes": size_bytes,
+    }
+    if output_path is not None:
+        result["output_path"] = output_path
+    if data_base64 is not None:
+        result["data_base64"] = data_base64
+    return json.dumps(result, indent=2)
+
+
+def format_fit_upload_result(
+    filename: str,
+    size_bytes: int,
+    response: dict[str, Any] | list[dict[str, Any]],
+) -> str:
+    """Format FIT upload confirmation and the API response as JSON."""
+    return json.dumps(
+        {
+            "success": True,
+            "operation": "upload_fit_file",
+            "filename": filename,
+            "size_bytes": size_bytes,
+            "response": response,
+        },
+        indent=2,
+    )
+
+
+def format_fit_transfer_error(operation: str, message: str, status_code: int | None = None) -> str:
+    """Format a FIT transfer error as JSON."""
+    result: dict[str, Any] = {
+        "success": False,
+        "operation": operation,
+        "error": message,
+    }
+    if status_code is not None:
+        result["status_code"] = status_code
+    return json.dumps(result, indent=2)
+
+
 def format_workout(workout: dict[str, Any]) -> str:
     """Format a workout into a readable string."""
     return f"""

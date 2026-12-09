@@ -6,12 +6,15 @@ including request management, error handling, and client lifecycle.
 """
 
 from json import JSONDecodeError
+import gzip
 import json
 import logging
 import sys
 from contextlib import asynccontextmanager
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Literal, overload
+from urllib.parse import quote
+import zlib
 
 import httpx  # pylint: disable=import-error
 from mcp.server.fastmcp import FastMCP  # pylint: disable=import-error
@@ -149,13 +152,52 @@ def _parse_response(
     return response_data
 
 
+@overload
 async def make_intervals_request(
     url: str,
     api_key: str | None = None,
     params: dict[str, Any] | None = None,
     method: str = "GET",
     data: dict[str, Any] | None = None,
-) -> dict[str, Any] | list[dict[str, Any]]:
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+) -> dict[str, Any] | list[dict[str, Any]]: ...
+
+
+@overload
+async def make_intervals_request(
+    url: str,
+    api_key: str | None = None,
+    params: dict[str, Any] | None = None,
+    method: str = "GET",
+    data: dict[str, Any] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+    *,
+    response_format: Literal["json"],
+) -> dict[str, Any] | list[dict[str, Any]]: ...
+
+
+@overload
+async def make_intervals_request(
+    url: str,
+    api_key: str | None = None,
+    params: dict[str, Any] | None = None,
+    method: str = "GET",
+    data: dict[str, Any] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+    *,
+    response_format: Literal["bytes"],
+) -> dict[str, Any] | list[dict[str, Any]] | bytes: ...
+
+
+async def make_intervals_request(
+    url: str,
+    api_key: str | None = None,
+    params: dict[str, Any] | None = None,
+    method: str = "GET",
+    data: dict[str, Any] | None = None,
+    files: dict[str, tuple[str, bytes, str]] | None = None,
+    response_format: Literal["json", "bytes"] = "json",
+) -> dict[str, Any] | list[dict[str, Any]] | bytes:
     """
     Make a request to the Intervals.icu API with proper error handling.
 
@@ -165,16 +207,36 @@ async def make_intervals_request(
         params (dict[str, Any] | None): Optional query parameters for the request.
         method (str): HTTP method to use (GET, POST, etc.). Defaults to GET.
         data (dict[str, Any] | None): Optional data to send in the request body.
+        files: Optional multipart files, keyed by form field name.
+        response_format: Parse the response as JSON (default) or return binary bytes.
 
     Returns:
-        dict[str, Any] | list[dict[str, Any]]: The parsed JSON response from the API, or an error dict.
+        Parsed JSON, response bytes, or an error dictionary.
     """
+    if files is not None and data is not None:
+        return {"error": True, "message": "JSON data and multipart files cannot be sent together."}
+
     # Prepare request configuration
     full_url, auth, headers, error_msg = _prepare_request_config(url, api_key, method)
     if error_msg:
         return {"error": True, "message": error_msg}
 
+    if files is not None:
+        headers.pop("Content-Type", None)
+    if response_format == "bytes":
+        headers["Accept"] = "application/octet-stream, application/gzip, */*"
+
     async def _send_request(client: httpx.AsyncClient) -> httpx.Response:
+        if files is not None:
+            return await client.request(
+                method=method,
+                url=full_url,
+                headers=headers,
+                params=params,
+                auth=auth,
+                timeout=30.0,
+                files=files,
+            )
         if method in {"POST", "PUT"} and data is not None:
             body = json.dumps(data)
             logger.debug("Request %s %s body: %s", method, full_url, body)
@@ -212,6 +274,8 @@ async def make_intervals_request(
             client = await _get_httpx_client()
             response = await _send_request(client)
 
+        if response_format == "bytes":
+            return _parse_binary_response(response, full_url)
         return _parse_response(response, full_url)
     except httpx.HTTPStatusError as e:
         return _handle_http_status_error(e)
@@ -221,6 +285,53 @@ async def make_intervals_request(
     except httpx.HTTPError as e:
         logger.error("HTTP client error: %s", str(e))
         return {"error": True, "message": f"HTTP client error: {str(e)}"}
+
+
+def _parse_binary_response(
+    response: httpx.Response, full_url: str
+) -> bytes | dict[str, Any] | list[dict[str, Any]]:
+    """Return binary response content, decompressing gzip-wrapped FIT files."""
+    content_type = response.headers.get("Content-Type", "").lower()
+    if "json" in content_type:
+        return _parse_response(response, full_url)
+
+    response.raise_for_status()
+    content = response.content
+    if content.startswith(b"\x1f\x8b"):
+        try:
+            return gzip.decompress(content)
+        except (OSError, EOFError, zlib.error) as error:
+            logger.error("Invalid gzip response from: %s", full_url)
+            return {"error": True, "message": f"Invalid gzip-compressed response: {error}"}
+    return content
+
+
+async def download_activity_fit_file(
+    activity_id: str, api_key: str | None = None
+) -> dict[str, Any] | list[dict[str, Any]] | bytes:
+    """Download an activity's original file, returning raw FIT bytes."""
+    return await make_intervals_request(
+        url=f"/activity/{quote(activity_id, safe='')}/file",
+        api_key=api_key,
+        response_format="bytes",
+    )
+
+
+async def upload_activity_fit_file(
+    athlete_id: str,
+    filename: str,
+    file_content: bytes,
+    api_key: str | None = None,
+    params: dict[str, Any] | None = None,
+) -> dict[str, Any] | list[dict[str, Any]] | bytes:
+    """Upload an activity file using the Intervals.icu multipart endpoint."""
+    return await make_intervals_request(
+        url=f"/athlete/{quote(athlete_id, safe='')}/activities",
+        api_key=api_key,
+        params=params,
+        method="POST",
+        files={"file": (filename, file_content, "application/octet-stream")},
+    )
 
 
 def _handle_http_status_error(e: httpx.HTTPStatusError) -> dict[str, Any]:

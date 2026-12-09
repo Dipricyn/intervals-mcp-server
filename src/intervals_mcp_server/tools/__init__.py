@@ -10,10 +10,12 @@ from mcp.server.fastmcp import FastMCP  # pylint: disable=import-error
 # Note: Tools register themselves via @mcp.tool() decorators when imported
 from intervals_mcp_server.tools.activities import (  # noqa: F401
     delete_activity,
+    download_activity_fit,
     get_activities,
     get_activity_details,
     get_activity_intervals,
     get_activity_streams,
+    upload_activity_fit,
 )
 from intervals_mcp_server.tools.events import (  # noqa: F401
     add_or_update_event,
@@ -56,9 +58,11 @@ __all__ = [
     "register_tools",
     "get_activities",
     "delete_activity",
+    "download_activity_fit",
     "get_activity_details",
     "get_activity_intervals",
     "get_activity_streams",
+    "upload_activity_fit",
     "get_events",
     "get_event_by_id",
     "delete_event",

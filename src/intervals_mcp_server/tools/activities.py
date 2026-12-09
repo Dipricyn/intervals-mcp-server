@@ -4,17 +4,33 @@ Activity-related MCP tools for Intervals.icu.
 This module contains tools for retrieving and managing athlete activities.
 """
 
+import base64
+import binascii
+import gzip
 from datetime import datetime, timedelta
-from typing import Any
 from urllib.parse import quote
+from pathlib import Path
+from typing import Any, Literal
+import zlib
 
-from intervals_mcp_server.api.client import make_intervals_request
+from intervals_mcp_server.api.client import (
+    download_activity_fit_file,
+    make_intervals_request,
+    upload_activity_fit_file,
+)
 from intervals_mcp_server.config import get_config
 from intervals_mcp_server.tools.gear import (
     resolve_gear_for_activity,
     resolve_gear_for_activities,
 )
-from intervals_mcp_server.utils.formatting import format_activity_message, format_activity_summary, format_intervals
+from intervals_mcp_server.utils.formatting import (
+    format_activity_message,
+    format_activity_summary,
+    format_fit_download_result,
+    format_fit_transfer_error,
+    format_fit_upload_result,
+    format_intervals,
+)
 from intervals_mcp_server.utils.validation import resolve_athlete_id, resolve_date_params
 
 # Import mcp instance from shared module for tool registration
@@ -415,3 +431,166 @@ async def add_activity_message(
     if msg_id is not None:
         return f"Successfully added message (ID: {msg_id}) to activity {activity_id}."
     return f"Message appears to have been added to activity {activity_id}, but no ID was returned. Please verify manually."
+
+
+def _is_fit_filename(filename: str) -> bool:
+    """Return whether a filename has a supported FIT extension."""
+    lowered = filename.lower()
+    return lowered.endswith(".fit") or lowered.endswith(".fit.gz")
+
+
+def _is_fit_payload(file_content: bytes) -> bool:
+    """Check the FIT signature, including gzip-compressed FIT files."""
+    fit_content = file_content
+    if file_content.startswith(b"\x1f\x8b"):
+        try:
+            fit_content = gzip.decompress(file_content)
+        except (OSError, EOFError, zlib.error):
+            return False
+    return len(fit_content) >= 12 and fit_content[8:12] == b".FIT"
+
+
+def _fit_api_error(operation: str, result: dict[str, Any]) -> str:
+    """Format an API-client error consistently for FIT transfer tools."""
+    message = result.get("message", "Unknown API error")
+    status_code = result.get("status_code")
+    return format_fit_transfer_error(
+        operation,
+        str(message),
+        status_code if isinstance(status_code, int) else None,
+    )
+
+
+@mcp.tool()
+async def download_activity_fit(
+    activity_id: str,
+    api_key: str | None = None,
+    output_path: str | None = None,
+    return_format: Literal["auto", "base64", "metadata"] = "auto",
+) -> str:
+    """Download an activity's original FIT file.
+
+    The default output is base64 in a JSON string. Set output_path to save the
+    FIT bytes locally; return_format can be "base64" or "metadata".
+    """
+    activity_id = activity_id.strip()
+    if not activity_id:
+        return format_fit_transfer_error("download_fit_file", "activity_id is required.")
+    if return_format not in {"auto", "base64", "metadata"}:
+        return format_fit_transfer_error(
+            "download_fit_file",
+            "return_format must be 'auto', 'base64', or 'metadata'.",
+        )
+    if output_path is not None and not output_path.strip():
+        return format_fit_transfer_error("download_fit_file", "output_path cannot be empty.")
+
+    result = await download_activity_fit_file(activity_id, api_key=api_key)
+    if isinstance(result, dict) and result.get("error"):
+        return _fit_api_error("download_fit_file", result)
+    if not isinstance(result, bytes):
+        return format_fit_transfer_error(
+            "download_fit_file", "The API returned an unexpected non-binary response."
+        )
+    if not _is_fit_payload(result):
+        return format_fit_transfer_error(
+            "download_fit_file", "The activity's original file is not a valid FIT file."
+        )
+
+    if output_path is not None:
+        try:
+            Path(output_path).write_bytes(result)
+        except OSError as error:
+            return format_fit_transfer_error(
+                "download_fit_file", f"Could not write output file: {error}"
+            )
+
+    output_mode = return_format
+    if output_mode == "auto":
+        output_mode = "metadata" if output_path is not None else "base64"
+
+    filename = Path(output_path).name if output_path is not None else f"activity_{activity_id}.fit"
+    data_base64 = base64.b64encode(result).decode("ascii") if output_mode == "base64" else None
+    return format_fit_download_result(
+        activity_id=activity_id,
+        filename=filename,
+        size_bytes=len(result),
+        data_base64=data_base64,
+        output_path=output_path,
+    )
+
+
+@mcp.tool()
+async def upload_activity_fit(
+    file_path: str | None = None,
+    file_base64: str | None = None,
+    filename: str | None = None,
+    athlete_id: str | None = None,
+    api_key: str | None = None,
+    query_params: dict[str, str | int | float | bool] | None = None,
+) -> str:
+    """Upload a local FIT file or a base64-encoded FIT payload to Intervals.icu."""
+    if bool(file_path) == bool(file_base64):
+        return format_fit_transfer_error(
+            "upload_fit_file", "Provide exactly one of file_path or file_base64."
+        )
+
+    if file_path:
+        input_path = Path(file_path)
+        if not input_path.is_file():
+            return format_fit_transfer_error(
+                "upload_fit_file", f"FIT file does not exist: {file_path}"
+            )
+        filename = input_path.name
+        try:
+            file_content = input_path.read_bytes()
+        except OSError as error:
+            return format_fit_transfer_error(
+                "upload_fit_file", f"Could not read FIT file: {error}"
+            )
+    else:
+        if not filename:
+            return format_fit_transfer_error(
+                "upload_fit_file", "filename is required when file_base64 is provided."
+            )
+        try:
+            file_content = base64.b64decode(file_base64 or "", validate=True)
+        except (binascii.Error, ValueError):
+            return format_fit_transfer_error(
+                "upload_fit_file", "file_base64 must contain valid base64 data."
+            )
+
+    if filename is None or not _is_fit_filename(filename):
+        return format_fit_transfer_error(
+            "upload_fit_file", "filename must end in .fit or .fit.gz."
+        )
+    if not _is_fit_payload(file_content):
+        return format_fit_transfer_error(
+            "upload_fit_file", "The supplied payload is not a valid FIT file."
+        )
+    if query_params is not None and any(
+        not key or not isinstance(value, (str, int, float, bool))
+        for key, value in query_params.items()
+    ):
+        return format_fit_transfer_error(
+            "upload_fit_file",
+            "query_params must use non-empty keys and scalar string, number, or boolean values.",
+        )
+
+    athlete_id_to_use, error_message = resolve_athlete_id(athlete_id, config.athlete_id)
+    if error_message:
+        return format_fit_transfer_error("upload_fit_file", error_message)
+
+    result = await upload_activity_fit_file(
+        athlete_id=athlete_id_to_use,
+        filename=filename,
+        file_content=file_content,
+        api_key=api_key,
+        params=query_params,
+    )
+    if isinstance(result, dict) and result.get("error"):
+        return _fit_api_error("upload_fit_file", result)
+    if not isinstance(result, (dict, list)):
+        return format_fit_transfer_error(
+            "upload_fit_file", "The API returned an unexpected response."
+        )
+    return format_fit_upload_result(filename, len(file_content), result)
