@@ -6,6 +6,7 @@ This module contains tools for retrieving and managing athlete activities.
 
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from intervals_mcp_server.api.client import make_intervals_request
 from intervals_mcp_server.config import get_config
@@ -173,6 +174,28 @@ async def get_activities(  # pylint: disable=too-many-arguments,too-many-return-
     )
 
     return _format_activities_response(activities, athlete_id_to_use, include_unnamed)
+
+
+@mcp.tool()
+async def delete_activity(activity_id: str, api_key: str | None = None) -> str:
+    """Permanently delete an activity from Intervals.icu. This cannot be undone."""
+    activity_id = activity_id.strip()
+    if (
+        not activity_id
+        or activity_id in {".", ".."}
+        or "/" in activity_id
+        or "\\" in activity_id
+    ):
+        return "Error: A valid activity ID is required."
+
+    result = await make_intervals_request(
+        url=f"/activity/{quote(activity_id, safe='')}",
+        api_key=api_key,
+        method="DELETE",
+    )
+    if isinstance(result, dict) and "error" in result:
+        return f"Error deleting activity: {result.get('message', 'Unknown error')}"
+    return f"Successfully deleted activity {activity_id}."
 
 
 @mcp.tool()

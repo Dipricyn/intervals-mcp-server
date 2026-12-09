@@ -250,6 +250,7 @@ The `mcp install` command may fail on Windows due to environment or permission i
 Once the server is running and Claude Desktop is configured, you can use the following tools to ask questions about your past and future activities, events, and wellness data.
 
 - `get_activities`: Retrieve a list of activities
+- `delete_activity`: Permanently delete an activity by ID
 - `get_activity_details`: Get detailed information for a specific activity
 - `get_activity_intervals`: Get detailed interval data for a specific activity
 - `get_activity_streams`: Get raw data streams (power, heart rate, etc.) for a specific activity
