@@ -9,6 +9,7 @@ from mcp.server.fastmcp import FastMCP  # pylint: disable=import-error
 # Import all tools for re-export
 # Note: Tools register themselves via @mcp.tool() decorators when imported
 from intervals_mcp_server.tools.activities import (  # noqa: F401
+    delete_activity,
     get_activities,
     get_activity_details,
     get_activity_intervals,
@@ -56,6 +57,7 @@ def register_tools(mcp_instance: FastMCP) -> None:
 __all__ = [
     "register_tools",
     "get_activities",
+    "delete_activity",
     "get_activity_details",
     "get_activity_intervals",
     "get_activity_streams",

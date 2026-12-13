@@ -29,6 +29,7 @@ os.environ.setdefault("ATHLETE_ID", "i1")
 
 from intervals_mcp_server.server import (  # pylint: disable=wrong-import-position
     add_activity_message,
+    delete_activity,
     get_activities,
     get_activity_details,
     get_activity_intervals,
@@ -82,6 +83,33 @@ def test_get_activities(monkeypatch):
     result = asyncio.run(get_activities(athlete_id="1", limit=1, include_unnamed=True))
     assert "Morning Ride" in result
     assert "Activities:" in result
+
+
+def test_delete_activity(monkeypatch):
+    async def fake_request(*_args, **kwargs):
+        assert kwargs["url"] == "/activity/a123"
+        assert kwargs["api_key"] == "test-key"
+        assert kwargs["method"] == "DELETE"
+        return {}
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.make_intervals_request", fake_request
+    )
+    result = asyncio.run(delete_activity("a123", api_key="test-key"))
+    assert result == "Successfully deleted activity a123."
+
+
+def test_delete_activity_validates_id_and_reports_api_errors(monkeypatch):
+    async def fake_error(*_args, **_kwargs):
+        return {"error": True, "message": "Activity not found"}
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.make_intervals_request", fake_error
+    )
+    assert "valid activity ID" in asyncio.run(delete_activity("../events"))
+    result = asyncio.run(delete_activity("missing"))
+    assert "Error deleting activity" in result
+    assert "Activity not found" in result
 
 
 def test_get_activity_details(monkeypatch):
