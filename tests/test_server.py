@@ -139,7 +139,10 @@ def test_get_event_by_id(monkeypatch):
         "race": True,
     }
 
-    async def fake_request(*_args, **_kwargs):
+    requested_urls = []
+
+    async def fake_request(*_args, **kwargs):
+        requested_urls.append(kwargs["url"])
         return event
 
     # Patch in both api.client and tools modules to ensure it works
@@ -148,6 +151,7 @@ def test_get_event_by_id(monkeypatch):
     result = asyncio.run(get_event_by_id("e1", athlete_id="1"))
     assert "Event Details:" in result
     assert "Test Event" in result
+    assert requested_urls == ["/athlete/1/events/e1"]
 
 
 def test_get_wellness_data(monkeypatch):
