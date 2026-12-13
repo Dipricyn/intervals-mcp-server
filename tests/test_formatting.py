@@ -28,10 +28,12 @@ def test_format_activity_summary():
         "startTime": "2024-01-01T08:00:00Z",
         "distance": 1000,
         "duration": 3600,
+        "icu_joules": 1001861,
     }
     result = format_activity_summary(data)
     assert "Activity: Morning Ride" in result
     assert "ID: 1" in result
+    assert "Kilojoules: 1002 kJ" in result
 
 
 def test_format_workout():

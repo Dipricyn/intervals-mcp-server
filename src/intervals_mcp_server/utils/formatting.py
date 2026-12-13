@@ -52,6 +52,13 @@ def format_activity_summary(activity: dict[str, Any]) -> str:
     if isinstance(feel, int):
         feel = f"{feel}/5"
 
+    joules = activity.get("icu_joules")
+    kilojoules = (
+        f"{joules / 1000:.0f} kJ"
+        if isinstance(joules, (int, float)) and not isinstance(joules, bool)
+        else "N/A"
+    )
+
     # Gear (bike, shoes) - ICU activity payloads include the gear ID but not the
     # gear name (which lives in /athlete/{id}/gear). The tools.gear module
     # resolves the name and injects it as `_resolved_gear_name` before this
@@ -90,7 +97,7 @@ Average Power: {activity.get("avgPower", activity.get("icu_average_watts", activ
 Weighted Avg Power: {activity.get("icu_weighted_avg_watts", "N/A")} watts
 Training Load: {activity.get("trainingLoad", activity.get("icu_training_load", "N/A"))}
 FTP: {activity.get("icu_ftp", "N/A")} watts
-Kilojoules: {activity.get("icu_joules", "N/A")}
+Kilojoules: {kilojoules}
 Intensity: {activity.get("icu_intensity", "N/A")}
 Power:HR Ratio: {activity.get("icu_power_hr", "N/A")}
 Variability Index: {activity.get("icu_variability_index", "N/A")}
