@@ -326,6 +326,7 @@ def test_get_activity_time_series_averages_per_block(monkeypatch):
     assert result.sample_rate_hz == pytest.approx(1 / 3)
     assert result.sample_count == 2
     assert result.time_s == [0, 3]
+    assert result.block_durations_s == [3, 3]
     assert result.watts == pytest.approx([110.33333333333333, 140])
     assert result.cadence == [81, 86]
     assert result.heartrate == [122, 128]
@@ -347,6 +348,7 @@ def test_get_activity_time_series_retains_null_blocks(monkeypatch):
     result = asyncio.run(get_activity_time_series("activity-1", block_s=2))
 
     assert result.time_s == [0, 2, 4]
+    assert result.block_durations_s == [2, 2, 1]
     assert result.watts == [100, None, 150]
     assert result.summary["watts"].null_count == 1
 

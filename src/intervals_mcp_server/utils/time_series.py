@@ -29,7 +29,16 @@ class TimeSeries(BaseModel):
 
     # Always present as the shared x-axis
     time_s: list[int] = Field(
-        description="Elapsed seconds from activity start; index i aligns across all metric lists"
+        description=(
+            "Elapsed seconds from activity start at the start of each block; "
+            "index i aligns across all returned lists"
+        )
+    )
+    block_durations_s: list[int] = Field(
+        description=(
+            "Timeline duration covered by each block in seconds; the final block "
+            "may be shorter than the requested block size"
+        )
     )
 
     # Optional metric lists (only populated when requested)
@@ -47,6 +56,10 @@ class TimeSeries(BaseModel):
     @model_validator(mode="after")
     def check_lengths(self) -> "TimeSeries":
         n = len(self.time_s)
+        if len(self.block_durations_s) != n:
+            raise ValueError(
+                f"block_durations_s length ({len(self.block_durations_s)}) != time_s ({n})"
+            )
         for name in ("watts", "cadence", "heartrate"):
             series = getattr(self, name)
             if series is not None and len(series) != n:

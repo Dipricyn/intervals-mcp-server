@@ -393,6 +393,10 @@ async def get_activity_time_series(
         raise ValueError(f"No time-series samples found for activity {activity_id}.")
 
     block_count = max(sample_times) // block_s + 1
+    block_durations_s = [
+        min(block_s, max(sample_times) - block_index * block_s + 1)
+        for block_index in range(block_count)
+    ]
     metric_names: list[MetricName] = [
         name
         for name in ("watts", "cadence", "heartrate")
@@ -431,6 +435,7 @@ async def get_activity_time_series(
         included_metrics=metric_names,
         summary=summary,
         time_s=[block_index * block_s for block_index in range(block_count)],
+        block_durations_s=block_durations_s,
         **aggregated,
     )
 
