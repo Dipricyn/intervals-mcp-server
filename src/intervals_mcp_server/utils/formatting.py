@@ -75,6 +75,7 @@ def format_activity_summary(activity: dict[str, Any]) -> str:
     return f"""
 Activity: {activity.get("name", "Unnamed")}
 ID: {activity.get("id", "N/A")}
+Paired Event ID: {activity.get("paired_event_id", "N/A")}
 Type: {activity.get("type", "Unknown")}
 Date: {start_time}
 Description: {activity.get("description", "N/A")}
