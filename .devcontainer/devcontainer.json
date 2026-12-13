@@ -13,5 +13,9 @@
         "ms-python.python"
       ]
     }
-  }
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/node:2": {}
+  },
+  "postCreateCommand": "pip install -e ."
 }
