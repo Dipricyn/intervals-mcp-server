@@ -21,6 +21,8 @@ import os
 import pathlib
 import sys
 
+import pytest
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 os.environ.setdefault("API_KEY", "test")
 os.environ.setdefault("ATHLETE_ID", "i1")
@@ -32,6 +34,7 @@ from intervals_mcp_server.server import (  # pylint: disable=wrong-import-positi
     get_activity_intervals,
     get_activity_messages,
     get_activity_streams,
+    get_activity_time_series,
     add_or_update_event,
     get_athlete_power_curves,
     get_event_by_id,
@@ -301,6 +304,51 @@ def test_get_activity_streams(monkeypatch):
     assert "watts" in result
     assert "heartrate" in result
     assert "Data Points: 11" in result
+
+
+def test_get_activity_time_series_averages_per_block(monkeypatch):
+    sample_streams = [
+        {"type": "time", "data": [0, 1, 2, 3, 4, 5]},
+        {"type": "watts", "data": [100, 111, 120, 130, 140, 150]},
+        {"type": "cadence", "data": [80, None, 82, 84, 86, 88]},
+        {"type": "heartrate", "data": [120, 122, 124, 126, 128, 130]},
+    ]
+
+    async def fake_request(*_args, **_kwargs):
+        return sample_streams
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.make_intervals_request", fake_request
+    )
+    result = asyncio.run(get_activity_time_series("activity-1", block_s=3))
+
+    assert result.activity_id == "activity-1"
+    assert result.sample_rate_hz == pytest.approx(1 / 3)
+    assert result.sample_count == 2
+    assert result.time_s == [0, 3]
+    assert result.watts == pytest.approx([110.33333333333333, 140])
+    assert result.cadence == [81, 86]
+    assert result.heartrate == [122, 128]
+    assert result.summary["watts"].avg == pytest.approx(125.16666666666666)
+
+
+def test_get_activity_time_series_retains_null_blocks(monkeypatch):
+    sample_streams = [
+        {"type": "time", "data": [0, 1, 2, 3, 4]},
+        {"type": "watts", "data": [100, None, None, None, 150]},
+    ]
+
+    async def fake_request(*_args, **_kwargs):
+        return sample_streams
+
+    monkeypatch.setattr(
+        "intervals_mcp_server.tools.activities.make_intervals_request", fake_request
+    )
+    result = asyncio.run(get_activity_time_series("activity-1", block_s=2))
+
+    assert result.time_s == [0, 2, 4]
+    assert result.watts == [100, None, 150]
+    assert result.summary["watts"].null_count == 1
 
 
 def test_add_or_update_event(monkeypatch):

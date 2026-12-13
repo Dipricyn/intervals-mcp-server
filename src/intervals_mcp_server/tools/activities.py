@@ -14,6 +14,7 @@ from intervals_mcp_server.tools.gear import (
     resolve_gear_for_activities,
 )
 from intervals_mcp_server.utils.formatting import format_activity_message, format_activity_summary, format_intervals
+from intervals_mcp_server.utils.time_series import MetricName, MetricStats, TimeSeries
 from intervals_mcp_server.utils.validation import resolve_athlete_id, resolve_date_params
 
 # Import mcp instance from shared module for tool registration
@@ -327,6 +328,111 @@ async def get_activity_streams(
         streams_summary += "\n"
 
     return streams_summary
+
+
+@mcp.tool()
+async def get_activity_time_series(
+    activity_id: str,
+    block_s: int,
+    api_key: str | None = None,
+    stream_types: str | None = None,
+) -> TimeSeries:
+    """Get per-block average time-series data for a specific activity.
+
+    Args:
+        activity_id: The Intervals.icu activity ID
+        block_s: Duration of each aggregation block in seconds (must be positive)
+        api_key: The Intervals.icu API key (optional, will use API_KEY from .env if not provided)
+        stream_types: Comma-separated stream types to retrieve (optional, defaults to common types)
+                     Available types: time, watts, heartrate, cadence, altitude, distance,
+                     core_temperature, skin_temperature, velocity_smooth
+    """
+    if block_s <= 0:
+        raise ValueError("block_s must be a positive number of seconds")
+
+    params = {
+        "types": stream_types
+        or "time,watts,heartrate,cadence,altitude,distance,velocity_smooth"
+    }
+    result = await make_intervals_request(
+        url=f"/activity/{activity_id}/streams",
+        api_key=api_key,
+        params=params,
+    )
+
+    if isinstance(result, dict) and "error" in result:
+        error_message = result.get("message", "Unknown error")
+        raise ValueError(f"Error fetching activity streams: {error_message}")
+    if not isinstance(result, list) or not result:
+        raise ValueError(f"No stream data found for activity {activity_id}.")
+
+    streams = {
+        stream.get("type"): stream.get("data", [])
+        for stream in result
+        if isinstance(stream, dict) and isinstance(stream.get("type"), str)
+    }
+    time_values = streams.get("time")
+    if not isinstance(time_values, list):
+        time_values = []
+
+    sample_times = [
+        int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else index
+        for index, value in enumerate(time_values)
+    ]
+    if not sample_times:
+        sample_count = max(
+            (
+                len(values)
+                for name, values in streams.items()
+                if name in ("watts", "cadence", "heartrate") and isinstance(values, list)
+            ),
+            default=0,
+        )
+        sample_times = list(range(sample_count))
+    if not sample_times:
+        raise ValueError(f"No time-series samples found for activity {activity_id}.")
+
+    block_count = max(sample_times) // block_s + 1
+    metric_names: list[MetricName] = [
+        name
+        for name in ("watts", "cadence", "heartrate")
+        if isinstance(streams.get(name), list)
+    ]
+    aggregated: dict[MetricName, list[float | None]] = {}
+    summary: dict[MetricName, MetricStats] = {}
+
+    for metric in metric_names:
+        values = streams[metric]
+        block_values: list[list[float]] = [[] for _ in range(block_count)]
+        for index, value in enumerate(values):
+            if index >= len(sample_times):
+                break
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                block_index = sample_times[index] // block_s
+                block_values[block_index].append(float(value))
+
+        averages = [
+            sum(block) / len(block) if block else None
+            for block in block_values
+        ]
+        aggregated[metric] = averages
+        present_values = [value for value in averages if value is not None]
+        summary[metric] = MetricStats(
+            avg=sum(present_values) / len(present_values) if present_values else None,
+            max=max(present_values) if present_values else None,
+            min=min(present_values) if present_values else None,
+            null_count=len(averages) - len(present_values),
+        )
+
+    return TimeSeries(
+        activity_id=activity_id,
+        sample_rate_hz=1 / block_s,
+        sample_count=block_count,
+        included_metrics=metric_names,
+        summary=summary,
+        time_s=[block_index * block_s for block_index in range(block_count)],
+        **aggregated,
+    )
 
 
 @mcp.tool()
