@@ -38,6 +38,7 @@ from intervals_mcp_server.server import (  # pylint: disable=wrong-import-positi
     add_or_update_event,
     get_athlete_power_curves,
     get_event_by_id,
+    get_event,
     get_events,
     get_gear_list,
     get_wellness_data,
@@ -154,6 +155,28 @@ def test_get_event_by_id(monkeypatch):
     result = asyncio.run(get_event_by_id("e1", athlete_id="1"))
     assert "Event Details:" in result
     assert "Test Event" in result
+    assert requested_urls == ["/athlete/1/events/e1"]
+
+
+def test_get_event_returns_all_fields_as_pydantic_model(monkeypatch):
+    event = {
+        "id": "e1",
+        "start_date_local": "2024-01-01T00:00:00",
+        "category": "WORKOUT",
+        "name": "Test Event",
+        "custom_field": {"extra": True},
+    }
+    requested_urls = []
+
+    async def fake_request(*_args, **kwargs):
+        requested_urls.append(kwargs["url"])
+        return event
+
+    monkeypatch.setattr("intervals_mcp_server.tools.events.make_intervals_request", fake_request)
+    result = asyncio.run(get_event("e1", athlete_id="1"))
+
+    assert result.model_dump()["custom_field"] == {"extra": True}
+    assert result.model_dump()["start_date_local"] == "2024-01-01T00:00:00"
     assert requested_urls == ["/athlete/1/events/e1"]
 
 

@@ -1,3 +1,5 @@
+"""Pydantic model for Intervals.icu activity series data."""
+
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator

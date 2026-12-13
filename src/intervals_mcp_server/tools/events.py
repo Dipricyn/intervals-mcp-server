@@ -10,6 +10,7 @@ from typing import Any
 
 from intervals_mcp_server.api.client import make_intervals_request
 from intervals_mcp_server.config import get_config
+from intervals_mcp_server.format.event import Event
 from intervals_mcp_server.utils.dates import get_default_end_date, get_default_future_end_date
 from intervals_mcp_server.utils.formatting import format_event_details, format_event_summary
 from intervals_mcp_server.utils.types import WorkoutDoc
@@ -179,6 +180,36 @@ async def get_event_by_id(
         return f"Invalid event format for event {event_id}."
 
     return format_event_details(result)
+
+
+@mcp.tool()
+async def get_event(
+    event_id: str,
+    athlete_id: str | None = None,
+    api_key: str | None = None,
+) -> Event:
+    """Get all available data for a specific event from Intervals.icu.
+
+    Args:
+        event_id: The Intervals.icu event ID
+        athlete_id: The Intervals.icu athlete ID (optional, uses ATHLETE_ID from .env if not provided)
+        api_key: The Intervals.icu API key (optional, uses API_KEY from .env if not provided)
+    """
+    athlete_id_to_use, error_msg = resolve_athlete_id(athlete_id, config.athlete_id)
+    if error_msg:
+        raise ValueError(error_msg)
+
+    result = await make_intervals_request(
+        url=f"/athlete/{athlete_id_to_use}/events/{event_id}", api_key=api_key
+    )
+
+    if isinstance(result, dict) and "error" in result:
+        error_message = result.get("message", "Unknown error")
+        raise ValueError(f"Error fetching event: {error_message}")
+    if not result or not isinstance(result, dict):
+        raise ValueError(f"No event data found for event {event_id}.")
+
+    return Event.model_validate(result)
 
 
 @mcp.tool()

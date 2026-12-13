@@ -20,6 +20,7 @@ from intervals_mcp_server.tools.events import (  # noqa: F401
     delete_event,
     delete_events_by_date_range,
     get_event_by_id,
+    get_event,
     get_events,
 )
 from intervals_mcp_server.tools.custom_items import (  # noqa: F401
@@ -61,6 +62,7 @@ __all__ = [
     "get_activity_time_series",
     "get_events",
     "get_event_by_id",
+    "get_event",
     "delete_event",
     "delete_events_by_date_range",
     "add_or_update_event",
