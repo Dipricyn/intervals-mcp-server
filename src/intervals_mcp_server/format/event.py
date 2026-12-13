@@ -19,9 +19,9 @@ class Event(BaseModel):
     type: str | None = None
     moving_time: int | None = None
     distance: int | float | None = None
-    workout_doc: Any = None
+    workout_doc: dict[str, Any] | None = None
     workout: dict[str, Any] | None = None
     race: bool | None = None
     priority: int | str | None = None
-    result: Any = None
+    result: dict[str, Any] | None = None
     calendar: dict[str, Any] | None = None

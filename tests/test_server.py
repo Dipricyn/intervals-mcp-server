@@ -48,6 +48,7 @@ from intervals_mcp_server.server import (  # pylint: disable=wrong-import-positi
     update_custom_item,
     delete_custom_item,
 )
+from intervals_mcp_server.format.event import Event  # pylint: disable=wrong-import-position
 from intervals_mcp_server.tools import gear as gear_module  # pylint: disable=wrong-import-position
 from tests.sample_data import INTERVALS_DATA, POWER_CURVES_DATA  # pylint: disable=wrong-import-position
 
@@ -178,6 +179,17 @@ def test_get_event_returns_all_fields_as_pydantic_model(monkeypatch):
     assert result.model_dump()["custom_field"] == {"extra": True}
     assert result.model_dump()["start_date_local"] == "2024-01-01T00:00:00"
     assert requested_urls == ["/athlete/1/events/e1"]
+
+
+def test_event_model_declares_free_form_object_schemas():
+    schema = Event.model_json_schema()
+    for field in ("workout_doc", "result"):
+        field_schema = schema["properties"][field]
+        assert any(
+            variant.get("type") == "object"
+            and variant.get("additionalProperties") is True
+            for variant in field_schema["anyOf"]
+        )
 
 
 def test_get_wellness_data(monkeypatch):
