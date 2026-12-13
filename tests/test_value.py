@@ -8,8 +8,9 @@ These tests verify that the Value dataclass correctly handles:
 """
 
 import pytest
+from pydantic import TypeAdapter
 
-from intervals_mcp_server.utils.types import Value, ValueUnits
+from intervals_mcp_server.utils.types import Value, ValueUnits, WorkoutDoc
 
 
 def test_str_percent_ftp():
@@ -36,3 +37,17 @@ def test_pace_units_deserialise_from_api_string(unit_str, expected_enum):
     of these unit strings were missing from the ValueUnits enum."""
     val = Value.from_dict({"value": 5.0, "units": unit_str})
     assert val.units == expected_enum
+
+
+def test_workout_doc_zone_times_schema_declares_free_form_objects():
+    schema = TypeAdapter(WorkoutDoc).json_schema()
+    workout_schema = schema.get("$defs", {}).get("WorkoutDoc", schema)
+    zone_times_schema = workout_schema["properties"]["zone_times"]
+    array_schema = next(
+        variant for variant in zone_times_schema["anyOf"] if variant.get("type") == "array"
+    )
+
+    assert array_schema["items"]["anyOf"][1] == {
+        "additionalProperties": True,
+        "type": "object",
+    }

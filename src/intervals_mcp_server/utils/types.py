@@ -488,8 +488,8 @@ class WorkoutDoc:  # pylint: disable=too-many-instance-attributes
     category: Optional[str] = None
     target: Optional[WorkoutTarget] = None
     steps: Optional[List[Step]] = None
-    zone_times: Optional[List[Union[int, Any]]] = (
-        None  # sometimes array of ints otherwise array of objects
+    zone_times: Optional[List[Union[int, Dict[str, Any]]]] = (
+        None  # sometimes array of ints, otherwise array of objects
     )
     options: Optional[Dict[str, str]] = None
     locales: Optional[List[str]] = None
