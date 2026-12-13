@@ -159,37 +159,81 @@ def test_get_event_by_id(monkeypatch):
     assert requested_urls == ["/athlete/1/events/e1"]
 
 
-def test_get_event_returns_all_fields_as_pydantic_model(monkeypatch):
+def test_get_event_returns_only_selected_fields_as_pydantic_model(monkeypatch):
     event = {
-        "id": "e1",
+        "id": 164903972,
         "start_date_local": "2024-01-01T00:00:00",
         "category": "WORKOUT",
         "name": "Test Event",
+        "workout_doc": {
+            "steps": [{"duration": 600}],
+            "zoneTimes": [1, {"zone": 2, "seconds": 300}],
+        },
+        "icu_training_load": 63,
         "custom_field": {"extra": True},
     }
     requested_urls = []
+    request_kwargs = []
 
     async def fake_request(*_args, **kwargs):
         requested_urls.append(kwargs["url"])
+        request_kwargs.append(kwargs)
         return event
 
     monkeypatch.setattr("intervals_mcp_server.tools.events.make_intervals_request", fake_request)
     result = asyncio.run(get_event("e1", athlete_id="1"))
 
-    assert result.model_dump()["custom_field"] == {"extra": True}
-    assert result.model_dump()["start_date_local"] == "2024-01-01T00:00:00"
+    result_data = result.model_dump(exclude_none=True)
+    assert result_data == {
+        "id": 164903972,
+        "start_date_local": "2024-01-01T00:00:00",
+        "category": "WORKOUT",
+        "name": "Test Event",
+        "workout_doc": {"steps": [{"duration": 600}]},
+        "icu_training_load": 63,
+    }
     assert requested_urls == ["/athlete/1/events/e1"]
+    assert "params" not in request_kwargs[0]
 
 
-def test_event_model_declares_free_form_object_schemas():
+def test_get_event_accepts_csv_optional_fields(monkeypatch):
+    event = {
+        "id": 164903972,
+        "workout_doc": {
+            "steps": [{"duration": 600}],
+            "zoneTimes": [1, {"zone": 2, "seconds": 300}],
+        },
+    }
+    request_kwargs = []
+
+    async def fake_request(*_args, **kwargs):
+        request_kwargs.append(kwargs)
+        return event
+
+    monkeypatch.setattr("intervals_mcp_server.tools.events.make_intervals_request", fake_request)
+    result = asyncio.run(
+        get_event("e1", athlete_id="1", optional_fields="zone_times, workout_doc")
+    )
+
+    assert result.zone_times == [1, {"zone": 2, "seconds": 300}]
+    assert result.workout_doc == {"steps": [{"duration": 600}]}
+    assert "params" not in request_kwargs[0]
+
+    zone_times_only = asyncio.run(
+        get_event("e1", athlete_id="1", optional_fields="zone_times")
+    )
+    assert zone_times_only.zone_times == [1, {"zone": 2, "seconds": 300}]
+    assert "workout_doc" not in zone_times_only.model_dump()
+
+
+def test_event_model_declares_workout_doc_as_a_free_form_object():
     schema = Event.model_json_schema()
-    for field in ("workout_doc", "result"):
-        field_schema = schema["properties"][field]
-        assert any(
-            variant.get("type") == "object"
-            and variant.get("additionalProperties") is True
-            for variant in field_schema["anyOf"]
-        )
+    field_schema = schema["properties"]["workout_doc"]
+    assert any(
+        variant.get("type") == "object"
+        and variant.get("additionalProperties") is True
+        for variant in field_schema["anyOf"]
+    )
 
 
 def test_get_wellness_data(monkeypatch):

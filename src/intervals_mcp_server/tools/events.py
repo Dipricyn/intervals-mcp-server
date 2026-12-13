@@ -21,6 +21,8 @@ from intervals_mcp_server.mcp_instance import mcp  # noqa: F401
 
 config = get_config()
 
+_OPTIONAL_EVENT_FIELDS = {"workout_doc", "zone_times"}
+
 
 def _prepare_event_data(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     name: str,
@@ -187,20 +189,35 @@ async def get_event(
     event_id: str,
     athlete_id: str | None = None,
     api_key: str | None = None,
+    optional_fields: str = "workout_doc",
 ) -> Event:
-    """Get all available data for a specific event from Intervals.icu.
+    """Get selected data for a specific event from Intervals.icu.
 
     Args:
         event_id: The Intervals.icu event ID
         athlete_id: The Intervals.icu athlete ID (optional, uses ATHLETE_ID from .env if not provided)
         api_key: The Intervals.icu API key (optional, uses API_KEY from .env if not provided)
+        optional_fields: Comma-separated optional event fields to include (defaults to workout_doc)
+                        Available fields: workout_doc, zone_times
     """
+    requested_optional_fields = {
+        field.strip() for field in optional_fields.split(",") if field.strip()
+    }
+    unsupported_fields = requested_optional_fields - _OPTIONAL_EVENT_FIELDS
+    if unsupported_fields:
+        raise ValueError(
+            "Unsupported optional_fields: "
+            f"{', '.join(sorted(unsupported_fields))}. "
+            f"Supported fields: {', '.join(sorted(_OPTIONAL_EVENT_FIELDS))}."
+        )
+
     athlete_id_to_use, error_msg = resolve_athlete_id(athlete_id, config.athlete_id)
     if error_msg:
         raise ValueError(error_msg)
 
     result = await make_intervals_request(
-        url=f"/athlete/{athlete_id_to_use}/events/{event_id}", api_key=api_key
+        url=f"/athlete/{athlete_id_to_use}/events/{event_id}",
+        api_key=api_key,
     )
 
     if isinstance(result, dict) and "error" in result:
@@ -209,7 +226,32 @@ async def get_event(
     if not result or not isinstance(result, dict):
         raise ValueError(f"No event data found for event {event_id}.")
 
-    return Event.model_validate(result)
+    event_data = {
+        key: value for key, value in result.items() if key not in _OPTIONAL_EVENT_FIELDS
+    }
+
+    workout_doc = result.get("workout_doc")
+    nested_zone_times = None
+    has_nested_zone_times = False
+    if isinstance(workout_doc, dict):
+        workout_doc = workout_doc.copy()
+        for zone_times_key in ("zoneTimes", "zone_times"):
+            if zone_times_key in workout_doc:
+                nested_zone_times = workout_doc.pop(zone_times_key)
+                has_nested_zone_times = True
+                break
+
+    if "workout_doc" in requested_optional_fields and workout_doc is not None:
+        event_data["workout_doc"] = workout_doc
+    if "zone_times" in requested_optional_fields:
+        if "zone_times" in result:
+            event_data["zone_times"] = result["zone_times"]
+        elif "zoneTimes" in result:
+            event_data["zone_times"] = result["zoneTimes"]
+        elif has_nested_zone_times:
+            event_data["zone_times"] = nested_zone_times
+
+    return Event.model_validate(event_data)
 
 
 @mcp.tool()
